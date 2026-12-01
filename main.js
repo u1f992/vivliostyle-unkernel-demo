@@ -1,7 +1,9 @@
 import { checkSupport, createKernel, MemoryFs } from "./node_modules/unkernel/dist/web.mjs";
+import { fetchCommands, fetchProxyArgs, fetchProxyEnv, startFetchProxy } from "./common/fetch-network.mjs";
 import { forEachLine, guest } from "./common/guest.mjs";
 
 const manuscriptEl = document.getElementById("manuscript");
+const netEl = document.getElementById("net");
 const buildEl = document.getElementById("build");
 const downloadEl = document.getElementById("download");
 const statusEl = document.getElementById("status");
@@ -74,20 +76,30 @@ async function boot() {
     worker: isolated,
     cpus: isolated ? Math.min(4, Math.max(1, navigator.hardwareConcurrency >> 1)) : 1,
     mounts: { [guest.cwd]: data },
+    commands: fetchCommands,
     log: appendLog,
   });
-  return { vm, data };
+  return { vm, data, fetchProxy: null };
 }
 
-async function build({ vm, data }) {
+async function build(machine) {
+  const { vm, data } = machine;
   data.rm(`/${outputName}`, { force: true });
   data.writeFile(`/${manuscriptName}`, manuscriptEl.value);
 
   const started = performance.now();
+  const args = ["build", manuscriptName, "-o", outputName, "-t", "3600"];
+  const env = { ...guest.env };
+  if (netEl.checked) {
+    machine.fetchProxy ??= startFetchProxy(vm, appendLog);
+    await machine.fetchProxy;
+    args.push(...fetchProxyArgs);
+    Object.assign(env, fetchProxyEnv);
+  }
   const proc = await vm.spawn(
     guest.entrypoint,
-    ["build", manuscriptName, "-o", outputName, "-t", "3600"],
-    { pty: false, user: guest.user, cwd: guest.cwd, env: guest.env },
+    args,
+    { pty: false, user: guest.user, cwd: guest.cwd, env },
   );
   const report = (line) => {
     appendLog(line);

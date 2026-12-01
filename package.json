@@ -14,7 +14,8 @@
     "site": "node make-site.mjs",
     "serve:site": "node serve.mjs --root site --base-path /vivliostyle-unkernel-demo/ --no-isolation",
     "test:browser": "node test/browser.mjs",
-    "test:site": "node test/browser.mjs --site"
+    "test:site": "node test/browser.mjs --site",
+    "test:net": "node test/browser.mjs --site --net"
   },
   "dependencies": {
     "unkernel": "0.3.0-261130-3ef745b"

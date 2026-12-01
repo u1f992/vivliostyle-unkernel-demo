@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -9,9 +9,17 @@ import { parseArgs } from "node:util";
 import { startServer } from "../serve.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { values: options } = parseArgs({ options: { site: { type: "boolean", default: false } } });
+const { values: options } = parseArgs({
+  options: {
+    site: { type: "boolean", default: false },
+    net: { type: "boolean", default: false },
+  },
+});
 const chromePath = process.env.CHROME ?? "google-chrome";
-const outPath = process.env.OUT_PDF ?? path.join(here, options.site ? "site.pdf" : "browser.pdf");
+const outName = `${options.site ? "site" : "browser"}${options.net ? "-net" : ""}.pdf`;
+const outPath = process.env.OUT_PDF ?? path.join(here, outName);
+const webfontManuscript = path.join(here, "..", "example", "webfont.md");
+const webfontName = "BIZUDPMincho";
 const timeoutMs = Number(process.env.TIMEOUT_MS ?? 30 * 60 * 1000);
 
 const startedAt = performance.now();
@@ -142,12 +150,20 @@ try {
   const isolated = await evaluate("globalThis.crossOriginIsolated");
   log("crossOriginIsolated:", isolated);
   if (!isolated) throw new Error("the page is not cross-origin isolated");
+  if (options.net) {
+    const manuscript = await readFile(webfontManuscript, "utf8");
+    await evaluate(`document.getElementById("manuscript").value = ${JSON.stringify(manuscript)}`);
+    await evaluate(`document.getElementById("net").checked = true`);
+  }
   await evaluate(`document.getElementById("build").click()`);
   await waitForStatus(evaluate, (state) => state.status.startsWith("完了"));
 
   const pdf = Buffer.from(await evaluate(pdfAsBase64), "base64");
   await writeFile(outPath, pdf);
   log(`saved ${outPath} (${pdf.length} bytes)`);
+  if (options.net && !pdf.includes(webfontName)) {
+    throw new Error(`the PDF does not embed ${webfontName}`);
+  }
   if (options.site) {
     log(`image parts: ${partRequests.count} range requests, ${(partRequests.bytes / 2 ** 20).toFixed(1)} MiB`);
     if (partRequests.count === 0) throw new Error("the image was not read from its parts");

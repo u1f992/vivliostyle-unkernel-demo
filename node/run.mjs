@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createKernel, nodeFs } from "unkernel";
+import { fetchCommands, fetchProxyArgs, fetchProxyEnv, startFetchProxy } from "../common/fetch-network.mjs";
 import { guest } from "../common/guest.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -24,7 +25,10 @@ ARG... はゲスト内のエントリポイント（既定は ${guest.entrypoint
   --env <KEY=VALUE>    ゲストのプログラムに与える環境変数（複数指定可）
   --entrypoint <cmd>   エントリポイントを差し替える
   --user <name>        実行ユーザを差し替える（既定: ${guest.user}）
-  --no-jit             aarch64 の JIT を使わず解釈実行だけにする
+  --net                ゲスト内のfetchプロキシを起動し、外部のHTTP/HTTPSをホストの
+                       fetch()で取得する。プログラムにはプロキシ用の環境変数を与え、
+                       ${guest.entrypoint} build / preview にはプロキシ用の引数も追加する
+  --no-jit            aarch64 の JIT を使わず解釈実行だけにする
   --console            カーネルのコンソール出力を stderr に表示する
   -h, --help           このヘルプ`;
 
@@ -37,6 +41,7 @@ const { values, positionals } = parseArgs({
     env: { type: "string", multiple: true, default: [] },
     entrypoint: { type: "string", default: guest.entrypoint },
     user: { type: "string", default: guest.user },
+    net: { type: "boolean", default: false },
     "no-jit": { type: "boolean", default: false },
     console: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
@@ -77,14 +82,22 @@ const vm = await createKernel({
   worker: true,
   jit: !values["no-jit"],
   mounts: { [guest.cwd]: nodeFs(path.resolve(values.data)) },
+  commands: fetchCommands,
 });
 if (values.console) vm.onOutput((bytes) => process.stderr.write(bytes));
 
-const proc = await vm.spawn(values.entrypoint, positionals, {
+const args = [...positionals];
+if (values.net) {
+  await startFetchProxy(vm, (line) => console.error(`[fetch-proxy] ${line}`));
+  const usesBrowser = values.entrypoint === guest.entrypoint && ["build", "preview"].includes(args[0]);
+  if (usesBrowser) args.push(...fetchProxyArgs);
+}
+
+const proc = await vm.spawn(values.entrypoint, args, {
   pty: false,
   user: values.user,
   cwd: guest.cwd,
-  env: { ...guest.env, ...extraEnv },
+  env: { ...guest.env, ...(values.net ? fetchProxyEnv : {}), ...extraEnv },
 });
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => proc.kill(signal));

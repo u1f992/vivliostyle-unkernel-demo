@@ -2,7 +2,7 @@
 
 [vivliostyle-cli](https://github.com/vivliostyle/vivliostyle-cli)のLinux/arm64コンテナイメージを[unkernel](https://github.com/pithings/unkernel)で実行し、PDFを組版するデモ。unkernelはWebAssemblyにコンパイルしたLinuxカーネルで、aarch64のユーザ空間をエミュレーションする。同じイメージをNode.jsとブラウザの両方で実行できる。
 
-ゲストはネットワークに接続しない。原稿、CSS、フォントは、ゲストの`/data`にマウントするディレクトリで与える。
+原稿、CSS、フォントは、ゲストの`/data`にマウントするディレクトリで与える。既定ではゲストにネットワークはない。オプションで、外部のHTTP/HTTPSをホストの`fetch()`で取得できる（[ネットワーク](#ネットワーク)）。
 
 - 必要なもの：Node.js 24以上、Docker（buildx）
 - ブラウザはJSPI（`WebAssembly.Suspending`）に対応している必要がある。動作確認はChrome 158
@@ -46,6 +46,29 @@ $ npm run serve    # http://localhost:8080/
 
 distroイメージはHTTPのRangeリクエストで、ゲストが読んだ範囲だけを取得する。`serve.mjs`はRangeリクエストに応答し、COOP/COEPヘッダを付与する。ページがcross-origin isolatedのとき、カーネルはWeb Workerで複数のCPUを使う。
 
+## ネットワーク
+
+ゲストにネットワークデバイスはなく、通信できるのはループバックだけである。外部のリソースは、ゲスト内のプロキシがホストの`fetch()`に取得させる。
+
+```console
+$ node node/run.mjs --net --data example -- build webfont.md -o webfont.pdf
+```
+
+`example/webfont.md`はGoogle Fontsを`@import`する原稿。ブラウザでは「外部のリソースを取得する」にチェックを入れてBuild PDFを押す。
+
+取得の経路は次のとおり。
+
+1. `--net`（ブラウザではチェックボックス）で、ゲスト内のプロキシ（`/usr/local/lib/fetch-proxy.mjs`）を起動する。ゲストのプログラムには、プロキシを指す環境変数（`HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY`）と、Node.js用の`NODE_USE_ENV_PROXY`、`NODE_EXTRA_CA_CERTS`を与える。`vivliostyle build`には`--proxy-server`、`--proxy-bypass`、`--ignore-https-errors`も追加する
+2. プロキシは`127.0.0.1:3128`で待ち受ける。起動時に認証局を生成し、その証明書を`/tmp/fetch-proxy-ca.pem`に書き出す。`https:`のリクエストは、接続先のホスト名ごとにこの認証局で署名した証明書でTLSを終端して平文にする。ループバック宛のリクエストはゲスト内でそのまま転送する
+3. プロキシはリクエストごとに、ホストコマンド`host-fetch`を実行する。ホストコマンドはゲストからは通常のプログラムで、実体はホスト側の関数（`common/fetch-network.mjs`）である
+4. ホスト側の関数は`fetch()`で取得して応答を返す。リクエストヘッダはCORS-safelistedなもの（`accept`など）だけを転送し、応答からは`content-encoding`など、`fetch()`による伸長後の本体と合わないヘッダを除く。取得の失敗は502として返す
+
+ゲスト内のNode.jsは環境変数に従ってプロキシを使い、認証局の証明書を信頼するので、`fetch()`は証明書の検証つきで外部のHTTP/HTTPSを取得できる。Chromeはこの認証局を信頼しないため、`--ignore-https-errors`で証明書のエラーを無視する。どちらの場合も、実際のサーバの証明書はホストの`fetch()`が検証する。
+
+ブラウザでは、取得できるのはCORSを許可するサイトに限られる。Node.jsにこの制約はない。
+
+Google FontsのCSSは、リクエストの`User-Agent`によって内容が変わる。`example/webfont.md`では、Node.jsでは1個のTTFが、Chromeでは`unicode-range`で分割された6個のフォントが、PDFに埋め込まれた。300dpiの画像に変換した結果は同一だった。
+
 ## GitHub Pages向けのサイト
 
 GitHub Pagesは1ファイル100MBまでで、COOP/COEPヘッダを返せない。この条件で配信できるサイトを`site/`に組み立てる。
@@ -73,6 +96,7 @@ unkernelのベースinitramfsは、ラベルが`kwroot`のディスクを読み�
 | パス | 内容 |
 |---|---|
 | `/usr/local/sbin/kw-init` | PID 1。unkernelのランタイム（`/usr/lib/kw/rc`）を実行し、ホストからのプログラム実行要求を受け付ける`kwbox tty serve`を常駐させる |
+| `/usr/local/lib/fetch-proxy.mjs` | 外部のリソースをホストに取得させるプロキシ（[ネットワーク](#ネットワーク)） |
 | `/usr/lib/kw-distro` | distroの名前 |
 | `/usr/lib/kw-image` | 元のコンテナイメージの参照 |
 
@@ -91,6 +115,7 @@ unkernelのベースinitramfsは、ラベルが`kwroot`のディスクを読み�
 | unkernel、Node.js、1 CPU | 196秒 | 約30〜47倍 |
 
 - VMの起動は0.3〜0.7秒
+- `--net`で`example/webfont.md`を組版した場合は、Node.jsで98秒、Chrome（`site/`を配信）で143秒
 - `site/`の配信では、1回のビルドでパーツへのRangeリクエストが1254回あり、776.0MiBのイメージのうち521.5MiBを取得した
 - unkernelの値はどれも、起動直後のVMでの1回目のビルドである。4 CPUの場合、最初の約26〜31秒はvivliostyle-cli自体の起動にかかる
 - 複数ページの原稿と、同じVMでの2回目以降のビルドは未計測
@@ -105,7 +130,7 @@ unkernelのベースinitramfsは、ラベルが`kwroot`のディスクを読み�
 $ npm run test:browser
 ```
 
-`npm run test:site`は、同じ検証を`npm run serve:site`と同じ条件の`site/`に対して行い、PDFを`test/site.pdf`に保存する。ページがcross-origin isolatedになることと、イメージがパーツから読まれたことも確かめる。
+`npm run test:site`は、同じ検証を`npm run serve:site`と同じ条件の`site/`に対して行い、PDFを`test/site.pdf`に保存する。ページがcross-origin isolatedになることと、イメージがパーツから読まれたことも確かめる。`npm run test:net`は、さらにネットワークを有効にして`example/webfont.md`を組版し、PDFにGoogle Fontsのフォントが埋め込まれたことを確かめる（`test/site-net.pdf`）。
 
 環境変数`CHROME`でChromeの実行ファイル（既定`google-chrome`）、`OUT_PDF`で出力先、`TIMEOUT_MS`で待ち時間の上限を指定できる。
 
@@ -116,12 +141,13 @@ $ npm run test:browser
 | `image/Dockerfile` | コンテナイメージからdistroイメージへの変換 |
 | `image/rootfs/` | distroイメージに追加するファイル |
 | `common/guest.mjs` | ゲストでのプログラムの起動方法（Node.jsとブラウザで共用） |
+| `common/fetch-network.mjs` | ホストコマンド`host-fetch`と、ゲスト内プロキシの起動（Node.jsとブラウザで共用） |
 | `node/run.mjs` | Node.js用ドライバ |
 | `index.html`／`main.js` | ブラウザUI |
 | `sw.js` | Service Worker。Rangeリクエストのパーツへの変換と、COOP/COEPヘッダの付与 |
 | `make-site.mjs` | GitHub Pages向けの`site/`の組み立てと、distroイメージの分割 |
 | `serve.mjs` | ローカル配信用の静的サーバ |
-| `example/` | サンプルの原稿とフォント取得スクリプト |
+| `example/` | サンプルの原稿（ローカルのフォントを使う`manuscript.md`と、Google Fontsを使う`webfont.md`）とフォント取得スクリプト |
 | `test/browser.mjs` | ブラウザE2Eテスト |
 
 ## クレジット

@@ -15,6 +15,7 @@ const copiedFiles = [
   "index.html",
   "main.js",
   "sw.js",
+  "common/fetch-network.mjs",
   "common/guest.mjs",
   "example/manuscript.md",
   "example/NotoSerif-Regular.ttf",

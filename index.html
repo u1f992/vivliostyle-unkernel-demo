@@ -15,8 +15,10 @@
 </head>
 <body>
 <h1>Vivliostyle on unkernel</h1>
-<p>テキストボックスのMarkdownを、ブラウザ内のLinux（unkernel）上のvivliostyle-cliで組版します。ゲストはネットワークに接続しません。フォントは<code>NotoSerif-Regular.ttf</code>を原稿と同じディレクトリに用意してあります。</p>
+<p>テキストボックスのMarkdownを、ブラウザ内のLinux（unkernel）上のvivliostyle-cliで組版します。フォントは<code>NotoSerif-Regular.ttf</code>を原稿と同じディレクトリに用意してあります。</p>
 <textarea id="manuscript" disabled></textarea>
+<br>
+<label><input type="checkbox" id="net"> 外部のリソースを取得する（このページの<code>fetch()</code>で取得するため、CORSを許可するサイトに限られます）</label>
 <br>
 <button id="build" disabled>Build PDF</button>
 <a id="download" hidden download="out.pdf">out.pdf</a>

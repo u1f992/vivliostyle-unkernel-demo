@@ -14,11 +14,11 @@ ARG FS_UUID=6b77726f-6f74-4000-8000-7669766c696f
 COPY rootfs/ /overlay/
 RUN --mount=type=bind,from=guest,target=/guest,rw <<'EOF'
 set -eu
-cp --archive /overlay/. /guest/
+cp --recursive --no-preserve=all /overlay/. /guest/
 chmod 755 /guest/usr/local/sbin/kw-init
 printf '%s\n' "$GUEST_IMAGE" > /guest/usr/lib/kw-image
-find /guest/usr/local/sbin/kw-init /guest/usr/lib/kw-distro /guest/usr/lib/kw-image \
-  -exec touch --no-dereference --date="@$SOURCE_DATE_EPOCH" {} +
+(cd /overlay && find . -mindepth 1 -printf '/guest/%P\0') \
+  | xargs --null touch --no-dereference --date="@$SOURCE_DATE_EPOCH" /guest/usr/lib/kw-image
 
 mkdir /out
 kib=$(du --summarize --block-size=1024 --one-file-system /guest | cut --fields=1)
