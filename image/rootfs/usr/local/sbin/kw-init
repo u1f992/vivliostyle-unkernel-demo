@@ -1,0 +1,13 @@
+#!/run/kw-lower/bin/busybox sh
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+busybox=/run/kw-lower/bin/busybox
+
+/usr/lib/kw/rc
+/usr/lib/kw/net background
+
+trap 'exec $busybox poweroff -f' USR1
+while :; do
+	{ /usr/lib/kw/net wait 2>/dev/null; exec /usr/bin/kwbox tty serve; } </dev/null &
+	wait $!
+	$busybox sleep 1
+done

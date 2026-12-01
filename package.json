@@ -1,0 +1,19 @@
+{
+  "name": "vivliostyle-unkernel-demo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "image": "docker buildx build --output type=local,dest=dist image",
+    "font": "./example/fetch-font.sh",
+    "example": "node node/run.mjs --data example -- build manuscript.md -o out.pdf",
+    "serve": "node serve.mjs",
+    "test:browser": "node test/browser.mjs"
+  },
+  "dependencies": {
+    "unkernel": "0.3.0-261130-3ef745b"
+  }
+}

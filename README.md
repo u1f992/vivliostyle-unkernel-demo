@@ -1,0 +1,107 @@
+# vivliostyle-unkernel-demo
+
+[vivliostyle-cli](https://github.com/vivliostyle/vivliostyle-cli)のLinux/arm64コンテナイメージを[unkernel](https://github.com/pithings/unkernel)で実行し、PDFを組版するデモ。unkernelはWebAssemblyにコンパイルしたLinuxカーネルで、aarch64のユーザ空間をエミュレーションする。同じイメージをNode.jsとブラウザの両方で実行できる。
+
+ゲストはネットワークに接続しない。原稿、CSS、フォントは、ゲストの`/data`にマウントするディレクトリで与える。
+
+- 必要なもの：Node.js 24以上、Docker（buildx）
+- ブラウザはJSPI（`WebAssembly.Suspending`）に対応している必要がある。動作確認はChrome 158
+- `example/`の組版は1分半〜2分半で、x86_64のネイティブ実行の約15〜30倍（[所要時間](#所要時間)）
+
+## 準備
+
+```console
+$ npm install
+$ npm run image    # dist/vivliostyle.ext4を生成
+$ npm run font     # example/NotoSerif-Regular.ttfを取得
+```
+
+## Node.jsでの実行
+
+```console
+$ npm run example
+$ ls example/out.pdf
+```
+
+`node/run.mjs`は、ホストのディレクトリをゲストの`/data`にマウントし、残りの引数でゲスト内の`vivliostyle`を実行する。ゲストが書いたファイルはそのままホストのディレクトリに現れる。標準出力と標準エラー出力はホストへ転送され、終了コードはゲストのプログラムのものになる。
+
+```console
+$ node node/run.mjs --data path/to/project -- build manuscript.md -o out.pdf
+```
+
+`--entrypoint`でほかのプログラムを実行できる。オプションの一覧は`node node/run.mjs --help`を参照。
+
+```console
+$ node node/run.mjs --entrypoint sh -- -c 'uname -m'
+aarch64
+```
+
+## ブラウザでの実行
+
+```console
+$ npm run serve    # http://localhost:8080/
+```
+
+ページは起動時に`example/manuscript.md`をテキストボックスへ読み込み、`example/NotoSerif-Regular.ttf`とあわせてメモリ内のファイルシステムに書き込む。このファイルシステムがゲストの`/data`になる。Build PDFを押すと`vivliostyle build manuscript.md -o out.pdf`を実行し、生成されたPDFをダウンロードする。VMはページの読み込み時に1度だけ起動し、ビルドのたびに再利用する。
+
+distroイメージはHTTPのRangeリクエストで、ゲストが読んだ範囲だけを取得する。`serve.mjs`はRangeリクエストに応答し、COOP/COEPヘッダを付与する。ページがcross-origin isolatedのとき、カーネルはWeb Workerで複数のCPUを使う。
+
+## distroイメージ
+
+`image/Dockerfile`は、`ghcr.io/u1f992/vivliostyle-slim`のlinux/arm64イメージのファイルシステムを、unkernelが起動できるext4イメージに変換する。変換はファイルのコピーと`mke2fs`だけで、arm64のバイナリを実行しないため、QEMUなどのエミュレーションの設定は不要である。元のイメージはダイジェストで固定しており、同じ入力からは同じバイト列のイメージが生成される。
+
+unkernelのベースinitramfsは、ラベルが`kwroot`のディスクを読み取り専用でマウントし、その上にtmpfsを重ねたoverlayをルートにして、`/usr/local/sbin/kw-init`を実行する。変換では次のファイルを追加する。
+
+| パス | 内容 |
+|---|---|
+| `/usr/local/sbin/kw-init` | PID 1。unkernelのランタイム（`/usr/lib/kw/rc`）を実行し、ホストからのプログラム実行要求を受け付ける`kwbox tty serve`を常駐させる |
+| `/usr/lib/kw-distro` | distroの名前 |
+| `/usr/lib/kw-image` | 元のコンテナイメージの参照 |
+
+コンテナイメージの設定のうち、ファイルシステムに含まれないもの（ユーザ、作業ディレクトリ、エントリポイント、環境変数）は`common/guest.mjs`が保持する。
+
+## 所要時間
+
+`example/manuscript.md`（1ページ）の`vivliostyle build`にかかった時間。2026-12-01に、14スレッドのx86-64ホスト（Linux）で計測した。unkernelは0.3.0-261130-3ef745b、Node.jsは24.22.0、Chromeは158.0.8127.88。ネイティブは同じ`v11.6.0-0`のamd64イメージを`docker run`で実行した値で、比はファイルキャッシュが温まった2回目と3回目（6.5秒と4.2秒）に対するもの。
+
+| 条件 | 所要時間 | ネイティブ比 |
+|---|---|---|
+| ネイティブDocker（amd64） | 8.7秒、6.5秒、4.2秒 | 1 |
+| unkernel、Node.js、4 CPU | 85秒、121秒 | 約13〜29倍 |
+| unkernel、Chrome（ヘッドレス）、4 CPU | 141秒 | 約22〜34倍 |
+| unkernel、Node.js、1 CPU | 196秒 | 約30〜47倍 |
+
+- VMの起動は0.3〜0.7秒
+- unkernelの値はどれも、起動直後のVMでの1回目のビルドである。4 CPUの場合、最初の約26〜31秒はvivliostyle-cli自体の起動にかかる
+- 複数ページの原稿と、同じVMでの2回目以降のビルドは未計測
+
+出力されたPDFをGhostscriptで300dpiの画像に変換すると、Node.js、Chrome、ネイティブDocker（amd64）の3つは同一だった。Node.jsとChromeのPDFの差は、作成日時と更新日時の4バイトである。
+
+## 自動テスト
+
+ヘッドレスのChromeでページを開き、Build PDFを実行して、生成されたPDFを`test/browser.pdf`に保存する。
+
+```console
+$ npm run test:browser
+```
+
+環境変数`CHROME`でChromeの実行ファイル（既定`google-chrome`）、`OUT_PDF`で出力先、`TIMEOUT_MS`で待ち時間の上限を指定できる。
+
+## 構成
+
+| パス | 内容 |
+|---|---|
+| `image/Dockerfile` | コンテナイメージからdistroイメージへの変換 |
+| `image/rootfs/` | distroイメージに追加するファイル |
+| `common/guest.mjs` | ゲストでのプログラムの起動方法（Node.jsとブラウザで共用） |
+| `node/run.mjs` | Node.js用ドライバ |
+| `index.html`／`main.js` | ブラウザUI |
+| `serve.mjs` | ローカル配信用の静的サーバ |
+| `example/` | サンプルの原稿とフォント取得スクリプト |
+| `test/browser.mjs` | ブラウザE2Eテスト |
+
+## クレジット
+
+- [unkernel](https://github.com/pithings/unkernel)：カーネルはGPL-2.0、JavaScript SDKはMIT
+- [vivliostyle-cli](https://github.com/vivliostyle/vivliostyle-cli)（AGPL-3.0）：distroイメージの元になるコンテナイメージ（[u1f992/vivliostyle-slim](https://github.com/u1f992/vivliostyle-slim)）に含まれる
+- [Noto Serif](https://github.com/notofonts/notofonts.github.io)（SIL Open Font License 1.1）：サンプルの原稿が使用する

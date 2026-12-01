@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vivliostyle on unkernel demo</title>
+<style>
+  body { font-family: sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; }
+  textarea { width: 100%; height: 20rem; box-sizing: border-box; font-family: monospace; }
+  button { margin-top: .5rem; padding: .5rem 2rem; font-size: 1rem; }
+  #status, #log { font-family: monospace; white-space: pre-wrap; color: #555; }
+  #status { margin-top: .5rem; }
+  #log { max-height: 16rem; overflow: auto; font-size: .8rem; }
+</style>
+</head>
+<body>
+<h1>Vivliostyle on unkernel</h1>
+<p>テキストボックスのMarkdownを、ブラウザ内のLinux（unkernel）上のvivliostyle-cliで組版します。ゲストはネットワークに接続しません。フォントは<code>NotoSerif-Regular.ttf</code>を原稿と同じディレクトリに用意してあります。</p>
+<textarea id="manuscript" disabled></textarea>
+<br>
+<button id="build" disabled>Build PDF</button>
+<a id="download" hidden download="out.pdf">out.pdf</a>
+<div id="status">起動しています…</div>
+<details>
+<summary>ログ</summary>
+<div id="log"></div>
+</details>
+<script type="module" src="main.js"></script>
+</body>
+</html>
