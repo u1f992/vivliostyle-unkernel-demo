@@ -87,6 +87,14 @@ $ npm run serve:site    # http://localhost:8080/vivliostyle-unkernel-demo/
 
 `npm run serve:site`は、ヘッダを付与せず、プロジェクトサイトと同じサブパスで`site/`を配信する。
 
+### デプロイ
+
+リポジトリのSettings > Pagesで、SourceをGitHub Actionsにする。その後、Actionsタブから"Build and deploy to Pages"を手動で実行する（workflow_dispatch）。
+
+[.github/workflows/gh-pages.yml](.github/workflows/gh-pages.yml)は、distroイメージの生成（`npm run image`）、フォントの取得（`npm run font`）、`site/`の組み立て（`npm run site`）、Pagesへのデプロイを行う。ビルド産物をリポジトリにコミットする必要はない。
+
+`site/`は約790MiBで、GitHub Pagesの公開サイトの上限である1GBに収まる。
+
 ## distroイメージ
 
 `image/Dockerfile`は、`ghcr.io/u1f992/vivliostyle-slim`のlinux/arm64イメージのファイルシステムを、unkernelが起動できるext4イメージに変換する。変換はファイルのコピーと`mke2fs`だけで、arm64のバイナリを実行しないため、QEMUなどのエミュレーションの設定は不要である。元のイメージはダイジェストで固定しており、同じ入力からは同じバイト列のイメージが生成される。
@@ -138,6 +146,7 @@ $ npm run test:browser
 
 | パス | 内容 |
 |---|---|
+| `.github/workflows/gh-pages.yml` | distroイメージの生成から`site/`の組み立て、Pagesへのデプロイまでのworkflow |
 | `image/Dockerfile` | コンテナイメージからdistroイメージへの変換 |
 | `image/rootfs/` | distroイメージに追加するファイル |
 | `common/guest.mjs` | ゲストでのプログラムの起動方法（Node.jsとブラウザで共用） |
