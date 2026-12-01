@@ -26,7 +26,37 @@ async function fetchBytes(url) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+const reloadedKey = "reloadedForIsolation";
+
+/**
+ * Puts the page under sw.js and, where the server sent no COOP/COEP
+ * headers, reloads it once so that the document itself comes through the
+ * service worker, which adds them. Resolves once the page can go on;
+ * never resolves when it reloads.
+ */
+async function underServiceWorker() {
+  const { serviceWorker } = navigator;
+  if (!serviceWorker) return;
+  const claimed = new Promise((resolve) => {
+    serviceWorker.addEventListener("controllerchange", resolve, { once: true });
+  });
+  await serviceWorker.register("sw.js");
+  await serviceWorker.ready;
+  if (!serviceWorker.controller) {
+    await Promise.race([claimed, new Promise((resolve) => setTimeout(resolve, 3000))]);
+  }
+  if (globalThis.crossOriginIsolated || sessionStorage.getItem(reloadedKey)) {
+    sessionStorage.removeItem(reloadedKey);
+    return;
+  }
+  sessionStorage.setItem(reloadedKey, "1");
+  setStatus("cross-origin isolationを有効にするため再読み込みします…");
+  location.reload();
+  await new Promise(() => {});
+}
+
 async function boot() {
+  await underServiceWorker();
   const support = await checkSupport();
   if (!support.ok) throw new Error(support.problems.join("\n"));
 
@@ -85,7 +115,7 @@ try {
   const machine = await boot();
   manuscriptEl.disabled = false;
   buildEl.disabled = false;
-  setStatus("起動しました。Build PDFを押してください。");
+  setStatus(`起動しました（${machine.vm.stats().cpus} CPU）。Build PDFを押してください。`);
   buildEl.addEventListener("click", async () => {
     buildEl.disabled = true;
     downloadEl.hidden = true;

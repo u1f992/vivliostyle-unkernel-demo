@@ -11,7 +11,10 @@
     "font": "./example/fetch-font.sh",
     "example": "node node/run.mjs --data example -- build manuscript.md -o out.pdf",
     "serve": "node serve.mjs",
-    "test:browser": "node test/browser.mjs"
+    "site": "node make-site.mjs",
+    "serve:site": "node serve.mjs --root site --base-path /vivliostyle-unkernel-demo/ --no-isolation",
+    "test:browser": "node test/browser.mjs",
+    "test:site": "node test/browser.mjs --site"
   },
   "dependencies": {
     "unkernel": "0.3.0-261130-3ef745b"

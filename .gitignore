@@ -1,5 +1,6 @@
 /node_modules/
 /dist/
+/site/
 /example/*.ttf
 /example/*.pdf
 /test/*.pdf

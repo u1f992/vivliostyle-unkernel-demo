@@ -5,11 +5,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { startServer } from "../serve.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const { values: options } = parseArgs({ options: { site: { type: "boolean", default: false } } });
 const chromePath = process.env.CHROME ?? "google-chrome";
-const outPath = process.env.OUT_PDF ?? path.join(here, "browser.pdf");
+const outPath = process.env.OUT_PDF ?? path.join(here, options.site ? "site.pdf" : "browser.pdf");
 const timeoutMs = Number(process.env.TIMEOUT_MS ?? 30 * 60 * 1000);
 
 const startedAt = performance.now();
@@ -79,11 +81,18 @@ async function openPage(browser, url) {
 async function waitForStatus(evaluate, isDone) {
   const deadline = performance.now() + timeoutMs;
   let last = null;
+  let lastFailure = null;
   for (;;) {
     const state = await evaluate(`({
       status: document.getElementById("status")?.textContent ?? "",
       ready: document.getElementById("build")?.disabled === false,
-    })`);
+    })`).catch((error) => {
+      if (error.message !== lastFailure) {
+        lastFailure = error.message;
+        log("[evaluate]", error.message);
+      }
+      return { status: last ?? "", ready: false };
+    });
     if (state.status !== last) {
       last = state.status;
       log("[status]", state.status);
@@ -105,7 +114,20 @@ const pdfAsBase64 = `(async () => {
   return btoa(binary);
 })()`;
 
-const server = await startServer({ port: 0 });
+const partRequests = { count: 0, bytes: 0 };
+const failedPaths = new Set();
+const basePath = options.site ? "/vivliostyle-unkernel-demo/" : "/";
+const server = await startServer({
+  port: 0,
+  ...(options.site ? { root: path.join(here, "..", "site"), basePath, isolated: false } : {}),
+  onResponse({ path: requested, status, bytes }) {
+    if (status >= 400) failedPaths.add(`${status} ${requested}`);
+    if (status === 206 && /\.part\d+$/.test(requested)) {
+      partRequests.count++;
+      partRequests.bytes += bytes;
+    }
+  },
+});
 const profileDir = await mkdtemp(path.join(tmpdir(), "vivliostyle-unkernel-demo-"));
 let chrome;
 let browser;
@@ -114,16 +136,23 @@ try {
   const launched = await launchChrome(profileDir);
   chrome = launched.chrome;
   browser = await connect(launched.endpoint);
-  const evaluate = await openPage(browser, `http://127.0.0.1:${server.address().port}/`);
+  const evaluate = await openPage(browser, `http://127.0.0.1:${server.address().port}${basePath}`);
 
   await waitForStatus(evaluate, (state) => state.ready);
-  log("crossOriginIsolated:", await evaluate("globalThis.crossOriginIsolated"));
+  const isolated = await evaluate("globalThis.crossOriginIsolated");
+  log("crossOriginIsolated:", isolated);
+  if (!isolated) throw new Error("the page is not cross-origin isolated");
   await evaluate(`document.getElementById("build").click()`);
   await waitForStatus(evaluate, (state) => state.status.startsWith("完了"));
 
   const pdf = Buffer.from(await evaluate(pdfAsBase64), "base64");
   await writeFile(outPath, pdf);
   log(`saved ${outPath} (${pdf.length} bytes)`);
+  if (options.site) {
+    log(`image parts: ${partRequests.count} range requests, ${(partRequests.bytes / 2 ** 20).toFixed(1)} MiB`);
+    if (partRequests.count === 0) throw new Error("the image was not read from its parts");
+  }
+  if (failedPaths.size > 0) log("failed requests:", [...failedPaths].join(", "));
 } catch (error) {
   console.error(error);
   exitCode = 1;

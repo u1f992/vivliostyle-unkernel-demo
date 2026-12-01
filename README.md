@@ -6,7 +6,7 @@
 
 - 必要なもの：Node.js 24以上、Docker（buildx）
 - ブラウザはJSPI（`WebAssembly.Suspending`）に対応している必要がある。動作確認はChrome 158
-- `example/`の組版は1分半〜2分半で、x86_64のネイティブ実行の約15〜30倍（[所要時間](#所要時間)）
+- `example/`の組版は1分20秒〜2分半で、x86_64のネイティブ実行の約12〜34倍（[所要時間](#所要時間)）
 
 ## 準備
 
@@ -46,6 +46,24 @@ $ npm run serve    # http://localhost:8080/
 
 distroイメージはHTTPのRangeリクエストで、ゲストが読んだ範囲だけを取得する。`serve.mjs`はRangeリクエストに応答し、COOP/COEPヘッダを付与する。ページがcross-origin isolatedのとき、カーネルはWeb Workerで複数のCPUを使う。
 
+## GitHub Pages向けのサイト
+
+GitHub Pagesは1ファイル100MBまでで、COOP/COEPヘッダを返せない。この条件で配信できるサイトを`site/`に組み立てる。
+
+```console
+$ npm run site          # site/を生成
+$ npm run serve:site    # http://localhost:8080/vivliostyle-unkernel-demo/
+```
+
+`make-site.mjs`は、ページに必要なファイルを`site/`へコピーし、distroイメージを64MiBごとのパーツ（`dist/vivliostyle.ext4.partNNN`）に分割して、サイズとパーツの一覧を`dist/vivliostyle.ext4.parts.json`に書く。パーツは無圧縮なので、イメージ上のオフセットからパーツとその中の位置が決まる。
+
+ページが登録するService Worker（`sw.js`）が、次の2つを行う。
+
+- **Rangeリクエストの変換**：`dist/vivliostyle.ext4`へのリクエストを、該当するパーツへのRangeリクエストに変換し、結果をつないで1つの応答として返す。unkernelからは、Rangeに対応した1つのファイルとして読める。`dist/vivliostyle.ext4.parts.json`がないサーバでは、リクエストをそのままサーバへ転送する
+- **COOP/COEPヘッダの付与**：同一オリジンの応答にヘッダを加える。ヘッダを返さないサーバでは、ページは初回に1度だけ再読み込みして、cross-origin isolatedになる
+
+`npm run serve:site`は、ヘッダを付与せず、プロジェクトサイトと同じサブパスで`site/`を配信する。
+
 ## distroイメージ
 
 `image/Dockerfile`は、`ghcr.io/u1f992/vivliostyle-slim`のlinux/arm64イメージのファイルシステムを、unkernelが起動できるext4イメージに変換する。変換はファイルのコピーと`mke2fs`だけで、arm64のバイナリを実行しないため、QEMUなどのエミュレーションの設定は不要である。元のイメージはダイジェストで固定しており、同じ入力からは同じバイト列のイメージが生成される。
@@ -68,14 +86,16 @@ unkernelのベースinitramfsは、ラベルが`kwroot`のディスクを読み�
 |---|---|---|
 | ネイティブDocker（amd64） | 8.7秒、6.5秒、4.2秒 | 1 |
 | unkernel、Node.js、4 CPU | 85秒、121秒 | 約13〜29倍 |
-| unkernel、Chrome（ヘッドレス）、4 CPU | 141秒 | 約22〜34倍 |
+| unkernel、Chrome（ヘッドレス）、4 CPU | 141秒、82秒 | 約13〜34倍 |
+| unkernel、Chrome（ヘッドレス）、4 CPU、`site/`を配信 | 79秒 | 約12〜19倍 |
 | unkernel、Node.js、1 CPU | 196秒 | 約30〜47倍 |
 
 - VMの起動は0.3〜0.7秒
+- `site/`の配信では、1回のビルドでパーツへのRangeリクエストが1254回あり、776.0MiBのイメージのうち521.5MiBを取得した
 - unkernelの値はどれも、起動直後のVMでの1回目のビルドである。4 CPUの場合、最初の約26〜31秒はvivliostyle-cli自体の起動にかかる
 - 複数ページの原稿と、同じVMでの2回目以降のビルドは未計測
 
-出力されたPDFをGhostscriptで300dpiの画像に変換すると、Node.js、Chrome、ネイティブDocker（amd64）の3つは同一だった。Node.jsとChromeのPDFの差は、作成日時と更新日時の4バイトである。
+出力されたPDFをGhostscriptで300dpiの画像に変換すると、Node.js、Chrome（`site/`の配信を含む）、ネイティブDocker（amd64）は同一だった。Node.jsとChromeのPDFの差は、作成日時と更新日時の4バイトである。
 
 ## 自動テスト
 
@@ -84,6 +104,8 @@ unkernelのベースinitramfsは、ラベルが`kwroot`のディスクを読み�
 ```console
 $ npm run test:browser
 ```
+
+`npm run test:site`は、同じ検証を`npm run serve:site`と同じ条件の`site/`に対して行い、PDFを`test/site.pdf`に保存する。ページがcross-origin isolatedになることと、イメージがパーツから読まれたことも確かめる。
 
 環境変数`CHROME`でChromeの実行ファイル（既定`google-chrome`）、`OUT_PDF`で出力先、`TIMEOUT_MS`で待ち時間の上限を指定できる。
 
@@ -96,6 +118,8 @@ $ npm run test:browser
 | `common/guest.mjs` | ゲストでのプログラムの起動方法（Node.jsとブラウザで共用） |
 | `node/run.mjs` | Node.js用ドライバ |
 | `index.html`／`main.js` | ブラウザUI |
+| `sw.js` | Service Worker。Rangeリクエストのパーツへの変換と、COOP/COEPヘッダの付与 |
+| `make-site.mjs` | GitHub Pages向けの`site/`の組み立てと、distroイメージの分割 |
 | `serve.mjs` | ローカル配信用の静的サーバ |
 | `example/` | サンプルの原稿とフォント取得スクリプト |
 | `test/browser.mjs` | ブラウザE2Eテスト |
