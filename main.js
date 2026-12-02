@@ -53,6 +53,11 @@ async function underServiceWorker() {
   }
   sessionStorage.setItem(reloadedKey, "1");
   setStatus("cross-origin isolationを有効にするため再読み込みします…");
+  // Chrome keeps this document in its back/forward cache and restores it
+  // when the page that replaced it is reloaded.
+  addEventListener("pageshow", (event) => {
+    if (event.persisted) location.reload();
+  });
   location.reload();
   await new Promise(() => {});
 }
