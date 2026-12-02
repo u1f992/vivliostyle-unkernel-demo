@@ -53,8 +53,8 @@ function partSegments({ partSize, parts }, start, end) {
   return segments;
 }
 
-async function openSegment({ url, from, to }) {
-  const response = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } });
+async function openUncached({ url, from, to }) {
+  const response = await fetch(url, { headers: { Range: `bytes=${from}-${to}` }, cache: "no-store" });
   if (response.status !== 206) {
     await response.body?.cancel();
     throw new Error(`${url}: bytes ${from}-${to}: HTTP ${response.status}`);
@@ -62,25 +62,52 @@ async function openSegment({ url, from, to }) {
   return response.body.getReader();
 }
 
-function concatenated(firstReader, remainingSegments) {
+// GitHub Pages serves one part with ETags that differ between its servers.
+// The browser cache asks for the bytes it lacks with If-Range, and a server
+// whose ETag differs answers with 200 and the whole part. The cache then
+// either passes the 200 on or ends a 206 body short of the requested range.
+// A request that bypasses the cache carries no If-Range.
+async function openSegment(segment) {
+  const { url, from, to } = segment;
+  const response = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } });
+  if (response.status === 206) return response.body.getReader();
+  await response.body?.cancel();
+  if (response.status === 200) return openUncached(segment);
+  throw new Error(`${url}: bytes ${from}-${to}: HTTP ${response.status}`);
+}
+
+function concatenated(firstReader, [firstSegment, ...remainingSegments]) {
   let reader = firstReader;
+  let segment = firstSegment;
+  let position = segment.from;
+  let resumed = false;
   return new ReadableStream({
     async pull(controller) {
       for (;;) {
         if (!reader) {
-          const segment = remainingSegments.shift();
+          segment = remainingSegments.shift();
           if (!segment) {
             controller.close();
             return;
           }
+          position = segment.from;
+          resumed = false;
           reader = await openSegment(segment);
         }
         const { done, value } = await reader.read();
         if (!done) {
+          position += value.length;
           controller.enqueue(value);
           return;
         }
-        reader = null;
+        if (position > segment.to) {
+          reader = null;
+        } else if (resumed) {
+          throw new Error(`${segment.url}: bytes ${position}-${segment.to}: missing from the response body`);
+        } else {
+          resumed = true;
+          reader = await openUncached({ ...segment, from: position });
+        }
       }
     },
     cancel(reason) {
@@ -112,8 +139,8 @@ async function imageResponse(request) {
   const status = partial ? 206 : 200;
   if (request.method === "HEAD") return new Response(null, { status, headers });
 
-  const [first, ...remaining] = partSegments(manifest, start, end);
-  return new Response(concatenated(await openSegment(first), remaining), { status, headers });
+  const segments = partSegments(manifest, start, end);
+  return new Response(concatenated(await openSegment(segments[0]), segments), { status, headers });
 }
 
 self.addEventListener("fetch", (event) => {
