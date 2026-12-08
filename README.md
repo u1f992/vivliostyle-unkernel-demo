@@ -6,7 +6,7 @@
 
 - 必要なもの：Node.js 24以上、Docker（buildx）
 - ブラウザはJSPI（`WebAssembly.Suspending`）に対応している必要がある。動作確認はChrome 158
-- `example/`の組版は1分20秒〜2分半で、x86_64のネイティブ実行の約12〜34倍（[所要時間](#所要時間)）
+- `example/`の組版は55秒〜1分40秒で、x86_64のネイティブ実行の約26〜47倍（[所要時間](#所要時間)）
 
 ## 準備
 
@@ -112,21 +112,22 @@ unkernelのベースinitramfsは、ラベルが`kwroot`のディスクを読み�
 
 ## 所要時間
 
-`example/manuscript.md`（1ページ）の`vivliostyle build`にかかった時間。2026-12-01に、14スレッドのx86-64ホスト（Linux）で計測した。unkernelは0.3.0-261130-3ef745b、Node.jsは24.22.0、Chromeは158.0.8127.88。ネイティブは同じ`v11.6.0-0`のamd64イメージを`docker run`で実行した値で、比はファイルキャッシュが温まった2回目と3回目（6.5秒と4.2秒）に対するもの。
+`example/manuscript.md`（1ページ）の`vivliostyle build`にかかった時間。2026-12-08に、14スレッドのx86-64ホスト（Linux）で計測した。unkernelは0.3.0-261207-8a09fc1、Node.jsは24.22.0、Chromeは158.0.8127.107。ネイティブは同じ`v11.6.0-0`のamd64イメージを`docker run`で実行した値で、比はファイルキャッシュが温まった2回目と3回目（2.1秒）に対するもの。
 
 | 条件 | 所要時間 | ネイティブ比 |
 |---|---|---|
-| ネイティブDocker（amd64） | 8.7秒、6.5秒、4.2秒 | 1 |
-| unkernel、Node.js、4 CPU | 85秒、121秒 | 約13〜29倍 |
-| unkernel、Chrome（ヘッドレス）、4 CPU | 141秒、82秒 | 約13〜34倍 |
-| unkernel、Chrome（ヘッドレス）、4 CPU、`site/`を配信 | 79秒 | 約12〜19倍 |
-| unkernel、Node.js、1 CPU | 196秒 | 約30〜47倍 |
+| ネイティブDocker（amd64） | 2.8秒、2.1秒、2.1秒 | 1 |
+| unkernel、Node.js、4 CPU | 56秒、55秒、62秒 | 約26〜30倍 |
+| unkernel、Node.js、4 CPU、同じVMでの2回目 | 54秒、53秒、57秒 | 約25〜28倍 |
+| unkernel、Chrome（ヘッドレス）、4 CPU | 61秒、60秒、60秒 | 約28〜29倍 |
+| unkernel、Chrome（ヘッドレス）、4 CPU、`site/`を配信 | 61秒、60秒 | 約29倍 |
+| unkernel、Node.js、1 CPU | 92秒、98秒 | 約44〜47倍 |
 
-- VMの起動は0.3〜0.7秒
-- `--net`で`example/webfont.md`を組版した場合は、Node.jsで98秒、Chrome（`site/`を配信）で143秒
-- `site/`の配信では、1回のビルドでパーツへのRangeリクエストが1254回あり、776.0MiBのイメージのうち521.5MiBを取得した
-- unkernelの値はどれも、起動直後のVMでの1回目のビルドである。4 CPUの場合、最初の約26〜31秒はvivliostyle-cli自体の起動にかかる
-- 複数ページの原稿と、同じVMでの2回目以降のビルドは未計測
+- VMの起動は0.1〜0.3秒
+- `--net`で`example/webfont.md`を組版した場合は、Node.jsで71秒、Chrome（`site/`を配信）で79秒
+- `site/`の配信では、1回のビルドでパーツへのRangeリクエストが1255〜1265回あり、776.0MiBのイメージのうち521.3〜525.0MiBを取得した
+- 「同じVMでの2回目」の行を除き、unkernelの値は起動直後のVMでの1回目のビルドである。4 CPUの場合、最初の約17〜21秒はvivliostyle-cli自体の起動にかかる。同じVMでの2回目も同程度である
+- 複数ページの原稿は未計測
 
 出力されたPDFをGhostscriptで300dpiの画像に変換すると、Node.js、Chrome（`site/`の配信を含む）、ネイティブDocker（amd64）は同一だった。Node.jsとChromeのPDFの差は、作成日時と更新日時の4バイトである。
 

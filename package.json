@@ -18,6 +18,6 @@
     "test:net": "node test/browser.mjs --site --net"
   },
   "dependencies": {
-    "unkernel": "0.3.0-261130-3ef745b"
+    "unkernel": "^0.3.0-261207-8a09fc1"
   }
 }
