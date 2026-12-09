@@ -48,7 +48,9 @@ distroイメージはHTTPのRangeリクエストで、ゲストが読んだ範�
 
 ## ネットワーク
 
-ゲストにネットワークデバイスはなく、通信できるのはループバックだけである。外部のリソースは、ゲスト内のプロキシがホストの`fetch()`に取得させる。
+ゲストにネットワークデバイスはなく、通信できるのはループバックだけである。外部のリソースは、ゲスト内のプロキシがホストの`fetch()`に取得させる。ホスト側にプロキシを用意する必要はない。
+
+この方式は、[container2wasm](https://github.com/ktock/container2wasm)のfetchによるネットワーク（[examples/networking/fetch](https://github.com/ktock/container2wasm/tree/main/examples/networking/fetch)）に着想を得て、unkernelのインターフェイスに合わせて実装したものである。
 
 ```console
 $ node node/run.mjs --net --data example -- build webfont.md -o webfont.pdf
@@ -164,4 +166,5 @@ $ npm run test:browser
 
 - [unkernel](https://github.com/pithings/unkernel)：カーネルはGPL-2.0、JavaScript SDKはMIT
 - [vivliostyle-cli](https://github.com/vivliostyle/vivliostyle-cli)（AGPL-3.0）：distroイメージの元になるコンテナイメージ（[u1f992/vivliostyle-slim](https://github.com/u1f992/vivliostyle-slim)）に含まれる
+- [container2wasm](https://github.com/ktock/container2wasm)（Apache-2.0）：[ネットワーク](#ネットワーク)の方式の着想元
 - [Noto Serif](https://github.com/notofonts/notofonts.github.io)（SIL Open Font License 1.1）：サンプルの原稿が使用する
